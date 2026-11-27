@@ -21,6 +21,15 @@ export interface Product {
   group_threshold?: number | null;
   current_group_buyers?: number;
   group_buy_deadline?: string | null;
+  // Feature 4: Shelf-Life, Perishability & Low-Stock Alerts
+  low_stock_threshold?: number | null;
+  shelf_life_days?: number | null;
+  harvest_date?: string | null;
+  expiry_date?: string | null;
+  storage_tip?: string | null;
+  created_at?: string;
+  // Feature 6: Gross Profit & Financial Margins Analysis
+  cost_price?: number | null; // Procurement / farm production cost per unit
 }
 
 export interface Participant {
@@ -33,4 +42,3 @@ export interface Participant {
   payment_status: string;
   date_joined: string;
 }
-

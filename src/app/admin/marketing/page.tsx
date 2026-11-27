@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { useToast } from '@/context/ToastContext';
 import { StoreAnnouncement, AnnouncementTheme } from '@/types';
 import { DEFAULT_ANNOUNCEMENTS } from '@/config/defaultAnnouncements';
+import BannerThemeDecorations from '@/components/BannerThemeDecorations';
 import {
   FiPlus,
   FiEdit2,
@@ -22,11 +23,68 @@ import {
 } from 'react-icons/fi';
 
 const THEME_OPTIONS: { id: AnnouncementTheme; label: string; desc: string; badgeClass: string }[] = [
-  { id: 'orange', label: 'Terracotta (Sale/Discounts)', desc: 'Best for Flash Sales & Urgent Discounts', badgeClass: 'bg-[#C05E44] text-white' },
-  { id: 'emerald', label: 'Midnight Pine', desc: 'Best for Fresh Harvests & Organic Produce', badgeClass: 'bg-[#0F3024] text-white' },
-  { id: 'amber', label: 'Harvest Amber', desc: 'Best for Seasonal Drops & Tuber Batches', badgeClass: 'bg-amber-700 text-white' },
-  { id: 'blue', label: 'Cool Blue', desc: 'Best for Logistics, Delivery & Support Perks', badgeClass: 'bg-sky-700 text-white' },
+  // 🎄 Seasonal Occasions (With Bespoke SVG Botanical Illustrations)
+  {
+    id: 'christmas_pine',
+    label: '🎄 Christmas Pine & Holly',
+    desc: 'Deep Pine, Scarlet Berries, Holly Leaves & Gold Stars',
+    badgeClass: 'bg-[#071F17] text-[#FEFCBF] border border-red-500/50 shadow-xs',
+  },
+  {
+    id: 'christmas_cranberry',
+    label: '🍷 Spiced Cranberry & Gold',
+    desc: 'Festive Mulled Wine, Frosted Pine & Golden Pearls',
+    badgeClass: 'bg-[#5B101C] text-[#FEFCBF] border border-amber-300/40 shadow-xs',
+  },
+  {
+    id: 'golden_new_year',
+    label: '✨ Golden Gala / New Year',
+    desc: 'Midnight Obsidian with Champagne Stardust & Sparkles',
+    badgeClass: 'bg-[#1A202C] text-[#FAF089] border border-amber-400/40 shadow-xs',
+  },
+  {
+    id: 'harvest_green',
+    label: '🌾 Farm Fresh Harvest',
+    desc: 'Midnight Pine with Golden Grain Ears & Green Leaves',
+    badgeClass: 'bg-[#0F3024] text-emerald-200 border border-emerald-400/30 shadow-xs',
+  },
+  // Standard Palettes
+  {
+    id: 'orange',
+    label: 'Terracotta (Flash Sale)',
+    desc: 'Urgent Discounts & Limited Deals',
+    badgeClass: 'bg-[#C05E44] text-white',
+  },
+  {
+    id: 'emerald',
+    label: 'Midnight Pine (Standard)',
+    desc: 'Clean Organic Produce & Everyday Greens',
+    badgeClass: 'bg-[#0F3024] text-white',
+  },
+  {
+    id: 'amber',
+    label: 'Harvest Amber (Standard)',
+    desc: 'Warm Earthy Tones for Tuber Batches',
+    badgeClass: 'bg-amber-700 text-white',
+  },
+  {
+    id: 'blue',
+    label: 'Cool Blue (Standard)',
+    desc: 'Cold Logistics, Dispatch & Support',
+    badgeClass: 'bg-sky-700 text-white',
+  },
 ];
+
+const THEME_BADGE_CLASSES: Record<AnnouncementTheme, string> = {
+  christmas_pine: 'bg-[#071F17] text-[#FEFCBF] border border-red-500/40',
+  christmas_cranberry: 'bg-[#5B101C] text-[#FEFCBF] border border-amber-300/40',
+  golden_new_year: 'bg-[#1A202C] text-[#FAF089] border border-amber-400/40',
+  harvest_green: 'bg-[#0F3024] text-emerald-200 border border-emerald-500/30',
+  orange: 'bg-[#C05E44] text-white',
+  emerald: 'bg-[#0F3024] text-white',
+  amber: 'bg-amber-700 text-white',
+  blue: 'bg-sky-700 text-white',
+};
 
 const SQL_SETUP_SCRIPT = `-- 1. Create the store_announcements table
 CREATE TABLE IF NOT EXISTS public.store_announcements (
@@ -119,12 +177,12 @@ export default function AdminMarketingPage() {
   // Open Form for New Announcement
   const handleOpenNew = () => {
     setEditingId(null);
-    setBadgeText('FLASH SALE');
+    setBadgeText('🎄 CHRISTMAS SPECIAL');
     setHeadline('');
     setSubtext('');
-    setCtaLabel('Shop Deal');
+    setCtaLabel('Shop Christmas Deals');
     setCtaUrl('/products');
-    setThemeColor('orange');
+    setThemeColor('christmas_pine');
     setHasCountdown(false);
     setExpiresAt('');
     setIsActive(true);
@@ -369,13 +427,7 @@ export default function AdminMarketingPage() {
                       <td className="py-3.5 px-4">
                         <span
                           className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                            item.theme_color === 'orange'
-                              ? 'bg-[#C05E44] text-white'
-                              : item.theme_color === 'emerald'
-                              ? 'bg-[#0F3024] text-white'
-                              : item.theme_color === 'amber'
-                              ? 'bg-amber-700 text-white'
-                              : 'bg-sky-700 text-white'
+                            THEME_BADGE_CLASSES[item.theme_color] || 'bg-[#0F3024] text-white'
                           }`}
                         >
                           {item.badge_text}
@@ -564,22 +616,27 @@ export default function AdminMarketingPage() {
                 </div>
               </div>
 
-              {/* THEME COLOR SELECTOR */}
+              {/* THEME ATMOSPHERE & OCCASIONS SELECTOR */}
               <div>
-                <label className="block text-xs font-bold text-gray-700 mb-2">Color Palette & Vibe</label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block text-xs font-bold text-gray-700">Theme Atmosphere & Seasonal Mood</label>
+                  <span className="text-[10px] text-green-700 font-semibold bg-green-50 px-2 py-0.5 rounded-full border border-green-200">
+                    Includes bespoke seasonal botanical SVGs
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                   {THEME_OPTIONS.map((theme) => (
                     <button
                       key={theme.id}
                       type="button"
                       onClick={() => setThemeColor(theme.id)}
-                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer relative overflow-hidden ${
                         themeColor === theme.id
-                          ? 'border-green-600 bg-green-50/60 ring-2 ring-green-100'
+                          ? 'border-green-600 bg-green-50/70 ring-2 ring-green-100 shadow-2xs'
                           : 'border-gray-200 hover:bg-gray-50'
                       }`}
                     >
-                      <span className={`inline-block px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider mb-1 ${theme.badgeClass}`}>
+                      <span className={`inline-block px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider mb-1.5 ${theme.badgeClass}`}>
                         {theme.label}
                       </span>
                       <p className="text-[10px] text-gray-500 leading-tight">{theme.desc}</p>
@@ -671,49 +728,68 @@ export default function AdminMarketingPage() {
                 </div>
 
                 <div
-                  className={`p-3 rounded-xl border flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left relative overflow-hidden ${
-                    themeColor === 'orange'
-                      ? 'bg-orange-50 border-orange-200 text-orange-950'
+                  className={`p-3.5 rounded-xl border flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left relative overflow-hidden transition-colors ${
+                    themeColor === 'christmas_pine'
+                      ? 'bg-gradient-to-r from-[#071F17] via-[#0D382A] to-[#071F17] text-white border-[#051812]'
+                      : themeColor === 'christmas_cranberry'
+                      ? 'bg-gradient-to-r from-[#4A0E17] via-[#741624] to-[#4A0E17] text-white border-[#3B0B12]'
+                      : themeColor === 'golden_new_year'
+                      ? 'bg-gradient-to-r from-[#0F141C] via-[#1A202C] to-[#0F141C] text-white border-[#D69E2E]/30'
+                      : themeColor === 'harvest_green'
+                      ? 'bg-gradient-to-r from-[#081F17] via-[#0F3024] to-[#081F17] text-white border-[#051710]'
+                      : themeColor === 'orange'
+                      ? 'bg-[#C05E44] text-white border-[#ad5138]'
                       : themeColor === 'emerald'
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                      ? 'bg-[#0F3024] text-white border-[#0b241b]'
                       : themeColor === 'amber'
-                      ? 'bg-amber-50 border-amber-200 text-amber-950'
-                      : 'bg-sky-50 border-sky-200 text-sky-950'
+                      ? 'bg-[#8F5B2E] text-white border-[#7b4d24]'
+                      : 'bg-[#2A4D69] text-white border-[#213d54]'
                   }`}
                 >
-                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                  {/* LIVE BOTANICAL / THEME SVG DECORATIONS */}
+                  <BannerThemeDecorations theme={themeColor} />
+
+                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 relative z-10">
                     <span
                       className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
-                        themeColor === 'orange'
-                          ? 'bg-[#C05E44] text-white'
-                          : themeColor === 'emerald'
-                          ? 'bg-[#0F3024] text-white'
-                          : themeColor === 'amber'
-                          ? 'bg-amber-700 text-white'
-                          : 'bg-sky-700 text-white'
+                        themeColor === 'christmas_pine'
+                          ? 'bg-[#C53030]/90 text-white border border-[#FEB2B2]/40'
+                          : themeColor === 'christmas_cranberry'
+                          ? 'bg-[#ECC94B]/20 text-[#FEFCBF] border border-[#ECC94B]/40'
+                          : themeColor === 'golden_new_year'
+                          ? 'bg-[#D69E2E]/25 text-[#FEFCBF] border border-[#ECC94B]/50'
+                          : themeColor === 'harvest_green'
+                          ? 'bg-[#2F855A]/35 text-emerald-100 border border-emerald-400/30'
+                          : 'bg-white/20 text-white border border-white/25'
                       }`}
                     >
                       {badgeText || 'BADGE'}
                     </span>
-                    <span className="text-xs font-extrabold truncate max-w-xs">
+                    <span className="text-xs font-extrabold truncate max-w-xs text-white">
                       {headline || 'Your promotion headline will appear here'}
                     </span>
                     {hasCountdown && (
-                      <span className="text-[10px] font-mono font-bold bg-black/80 text-white px-2 py-0.5 rounded-full flex items-center gap-1">
-                        <FiClock className="w-2.5 h-2.5 text-[#C05E44]" /> 02d : 14h : 36m : 45s
+                      <span className="text-[10px] font-mono font-bold bg-black/40 text-[#FEFCBF] border border-white/20 px-2 py-0.5 rounded-full flex items-center gap-1">
+                        <FiClock className="w-2.5 h-2.5 text-[#ECC94B]" /> 02d : 14h : 36m : 45s
                       </span>
                     )}
                   </div>
 
                   <span
-                    className={`px-3 py-1 rounded-full text-[11px] font-bold text-white flex items-center gap-1 shadow-2xs whitespace-nowrap ${
-                      themeColor === 'orange'
-                        ? 'bg-[#C05E44]'
-                        : themeColor === 'emerald'
-                        ? 'bg-[#0F3024]'
+                    className={`px-3 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 shadow-2xs whitespace-nowrap relative z-10 ${
+                      themeColor === 'golden_new_year'
+                        ? 'bg-[#D69E2E] text-[#1A202C]'
+                        : themeColor === 'christmas_pine'
+                        ? 'bg-white text-[#0A261C]'
+                        : themeColor === 'christmas_cranberry'
+                        ? 'bg-white text-[#741624]'
+                        : themeColor === 'harvest_green'
+                        ? 'bg-white text-[#0F3024]'
+                        : themeColor === 'orange'
+                        ? 'bg-white text-[#C05E44]'
                         : themeColor === 'amber'
-                        ? 'bg-amber-800'
-                        : 'bg-sky-700'
+                        ? 'bg-white text-[#8F5B2E]'
+                        : 'bg-white text-[#0F3024]'
                     }`}
                   >
                     <span>{ctaLabel || 'Shop Deal'}</span>
@@ -721,16 +797,18 @@ export default function AdminMarketingPage() {
                   </span>
 
                   {/* PREVIEW BOTTOM PROGRESS BAR */}
-                  <div className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-black/10">
+                  <div className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-black/10 overflow-hidden">
                     <div
                       className={`h-full ${
-                        themeColor === 'orange'
-                          ? 'bg-[#C05E44]'
-                          : themeColor === 'emerald'
-                          ? 'bg-[#0F3024]'
-                          : themeColor === 'amber'
-                          ? 'bg-amber-700'
-                          : 'bg-sky-700'
+                        themeColor === 'christmas_pine'
+                          ? 'bg-gradient-to-r from-[#ECC94B] via-[#FAF089] to-[#ECC94B]'
+                          : themeColor === 'christmas_cranberry'
+                          ? 'bg-gradient-to-r from-[#FAF089] to-[#FFFFFF]'
+                          : themeColor === 'golden_new_year'
+                          ? 'bg-gradient-to-r from-[#D69E2E] via-[#FAF089] to-[#D69E2E]'
+                          : themeColor === 'harvest_green'
+                          ? 'bg-emerald-400'
+                          : 'bg-white/90'
                       }`}
                       style={{ width: '60%' }}
                     />

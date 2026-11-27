@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { StoreAnnouncement, AnnouncementTheme } from '@/types';
 import { DEFAULT_ANNOUNCEMENTS } from '@/config/defaultAnnouncements';
+import BannerThemeDecorations from '@/components/BannerThemeDecorations';
 import { FiClock, FiArrowRight } from 'react-icons/fi';
 
 // Slide duration in milliseconds
@@ -25,6 +26,47 @@ const THEME_STYLES: Record<
     progressBar: string;
   }
 > = {
+  // 🎄 CHRISTMAS PINE & HOLLY (Bespoke botanical pine, holly leaves & red berries)
+  christmas_pine: {
+    wrapper: 'bg-gradient-to-r from-[#071F17] via-[#0D382A] to-[#071F17] text-white border-b border-[#051812]',
+    badge: 'bg-[#C53030]/90 text-white border border-[#FEB2B2]/40 shadow-xs',
+    badgeDot: 'bg-[#FEFCBF]',
+    timer: 'bg-black/35 text-[#FEFCBF] border border-[#ECC94B]/35 shadow-xs',
+    button: 'bg-white text-[#0A261C] hover:bg-[#FFF5F5] hover:text-[#C53030] font-black shadow-xs',
+    accentText: 'text-white font-display tracking-[0.03em] drop-shadow-xs',
+    progressBar: 'bg-gradient-to-r from-[#ECC94B] via-[#FAF089] to-[#ECC94B]',
+  },
+  // 🍷 SPICED CRANBERRY & GOLD (Holiday spiced wine with frosted pine & gold stars)
+  christmas_cranberry: {
+    wrapper: 'bg-gradient-to-r from-[#4A0E17] via-[#741624] to-[#4A0E17] text-white border-b border-[#3B0B12]',
+    badge: 'bg-[#ECC94B]/20 text-[#FEFCBF] border border-[#ECC94B]/40 shadow-xs',
+    badgeDot: 'bg-[#FAF089]',
+    timer: 'bg-black/35 text-[#FEFCBF] border border-[#ECC94B]/35 shadow-xs',
+    button: 'bg-white text-[#741624] hover:bg-[#FFF5F5] font-black shadow-xs',
+    accentText: 'text-white font-display tracking-[0.03em] drop-shadow-xs',
+    progressBar: 'bg-gradient-to-r from-[#FAF089] to-[#FFFFFF]',
+  },
+  // ✨ GOLDEN CELEBRATION / NEW YEAR (Midnight obsidian with champagne sparkles)
+  golden_new_year: {
+    wrapper: 'bg-gradient-to-r from-[#0F141C] via-[#1A202C] to-[#0F141C] text-white border-b border-[#D69E2E]/30',
+    badge: 'bg-[#D69E2E]/25 text-[#FEFCBF] border border-[#ECC94B]/50 shadow-xs',
+    badgeDot: 'bg-[#ECC94B]',
+    timer: 'bg-black/40 text-[#FEFCBF] border border-[#ECC94B]/40 shadow-xs',
+    button: 'bg-[#D69E2E] hover:bg-[#ECC94B] text-[#1A202C] font-black shadow-xs',
+    accentText: 'text-white font-display tracking-[0.03em] drop-shadow-xs',
+    progressBar: 'bg-gradient-to-r from-[#D69E2E] via-[#FAF089] to-[#D69E2E]',
+  },
+  // 🌾 FRESH FARM HARVEST (Signature Midnight Pine with golden grain & botanical leaves)
+  harvest_green: {
+    wrapper: 'bg-gradient-to-r from-[#081F17] via-[#0F3024] to-[#081F17] text-white border-b border-[#051710]',
+    badge: 'bg-[#2F855A]/35 text-emerald-100 border border-emerald-400/30 shadow-xs',
+    badgeDot: 'bg-emerald-300',
+    timer: 'bg-black/25 text-emerald-100 border border-emerald-400/25 shadow-xs',
+    button: 'bg-white text-[#0F3024] hover:bg-emerald-50 font-black shadow-xs',
+    accentText: 'text-white font-display tracking-[0.03em] drop-shadow-xs',
+    progressBar: 'bg-emerald-400',
+  },
+  // CLASSIC PALETTES
   orange: {
     wrapper: 'bg-[#C05E44] text-white border-b border-[#ad5138]',
     badge: 'bg-white/20 text-white border border-white/25',
@@ -300,7 +342,10 @@ export default function MarketingNavbarBanner() {
       } ${theme.wrapper}`}
       title={activeItems.length > 1 ? 'Swipe left or right to change slide' : undefined}
     >
-      <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-3">
+      {/* BESPOKE SEASONAL BOTANICAL ILLUSTRATIONS & AMBIENT DECORATIONS */}
+      <BannerThemeDecorations theme={current.theme_color} />
+
+      <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-3 relative z-10">
         {/* =========================================================
             SLIDE CONTENT (ANIMATED ON INDEX CHANGE)
         ========================================================= */}

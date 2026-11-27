@@ -10,7 +10,8 @@ import { useToast } from '@/context/ToastContext';
 import { supabase } from '@/lib/supabase';
 import { validateGroupBuyCart } from '@/lib/campaign';
 import { formatNaira, getErrorMessage } from '@/utils/format';
-import { Product } from '@/types';
+import { Product, StoreCoupon } from '@/types';
+import { validateCoupon, recordCouponUsage } from '@/lib/coupon';
 import QuickAddModal from '@/components/QuickAddModal';
 import {
   FiCheckCircle,
@@ -27,6 +28,7 @@ import {
   FiAlertCircle,
   FiPlus,
   FiCheck,
+  FiX,
   FiShoppingCart,
 } from 'react-icons/fi';
 
@@ -89,6 +91,68 @@ export default function CheckoutPage() {
   const activeItemCount = useMemo(() => {
     return activeCartItems.reduce((acc, item) => acc + item.quantity, 0);
   }, [activeCartItems]);
+
+  // --- PROMO CODE / COUPON ENGINE STATE ---
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<StoreCoupon | null>(null);
+  const [discountAmount, setDiscountAmount] = useState(0);
+  const [isValidatingCoupon, setIsValidatingCoupon] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
+
+  const finalPayableTotal = useMemo(() => {
+    return Math.max(0, activeCartTotal - discountAmount);
+  }, [activeCartTotal, discountAmount]);
+
+  // Dynamic Coupon Recalculation on cart changes
+  useEffect(() => {
+    if (appliedCoupon) {
+      if (appliedCoupon.min_order_amount && activeCartTotal < appliedCoupon.min_order_amount) {
+        setAppliedCoupon(null);
+        setDiscountAmount(0);
+        setCouponError(
+          `Coupon "${appliedCoupon.code}" removed because cart total is below ${formatNaira(appliedCoupon.min_order_amount)}.`
+        );
+      } else {
+        if (appliedCoupon.discount_type === 'percentage') {
+          let disc = (activeCartTotal * appliedCoupon.discount_value) / 100;
+          if (appliedCoupon.max_discount_amount && disc > appliedCoupon.max_discount_amount) {
+            disc = appliedCoupon.max_discount_amount;
+          }
+          setDiscountAmount(Math.round(disc));
+        } else {
+          setDiscountAmount(Math.min(appliedCoupon.discount_value, activeCartTotal));
+        }
+      }
+    }
+  }, [activeCartTotal, appliedCoupon]);
+
+  const handleApplyCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!couponInput.trim()) return;
+
+    setIsValidatingCoupon(true);
+    setCouponError(null);
+
+    const result = await validateCoupon(couponInput, activeCartTotal);
+    setIsValidatingCoupon(false);
+
+    if (result.isValid && result.coupon) {
+      setAppliedCoupon(result.coupon);
+      setDiscountAmount(result.discountAmount);
+      toast.success(result.successMessage || 'Coupon applied successfully!');
+    } else {
+      setCouponError(result.error || 'Invalid coupon code.');
+      toast.error(result.error || 'Invalid coupon code.');
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setDiscountAmount(0);
+    setCouponInput('');
+    setCouponError(null);
+    toast.info('Coupon removed.');
+  };
 
   // Form Fields
   const [firstName, setFirstName] = useState('');
@@ -338,6 +402,11 @@ export default function CheckoutPage() {
         sessionStorage.removeItem('ggn_selected_cart_keys');
       }
 
+      // Record coupon usage if a coupon was successfully redeemed
+      if (appliedCoupon) {
+        recordCouponUsage(appliedCoupon.id, appliedCoupon.used_count);
+      }
+
       toast.success(`Order Successful! Tracking Number: ${checkoutReference}`);
       router.push('/dashboard');
     } catch (error) {
@@ -352,11 +421,21 @@ export default function CheckoutPage() {
   const paystackConfig = {
     reference: checkoutReference,
     email: email,
-    amount: activeCartTotal * 100,
+    amount: Math.round(finalPayableTotal * 100),
     publicKey: process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY as string,
     metadata: {
       custom_fields: [
         { display_name: 'User ID', variable_name: 'user_id', value: userId },
+        {
+          display_name: 'Coupon Code',
+          variable_name: 'coupon_code',
+          value: appliedCoupon ? appliedCoupon.code : 'None',
+        },
+        {
+          display_name: 'Discount Amount',
+          variable_name: 'discount_amount',
+          value: discountAmount,
+        },
         {
           display_name: 'Checkout Data',
           variable_name: 'checkout_data',
@@ -850,12 +929,90 @@ export default function CheckoutPage() {
                 ))}
               </div>
 
+              {/* PROMO / DISCOUNT COUPON BOX */}
+              <div className="border-t border-gray-200/80 pt-3 pb-1">
+                {appliedCoupon ? (
+                  <div className="p-3 bg-emerald-50/80 border border-emerald-200 rounded-xl flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-base shrink-0">🎟️</span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-black text-xs text-emerald-900 tracking-wider">
+                            {appliedCoupon.code}
+                          </span>
+                          <span className="text-[10px] bg-emerald-200/60 text-emerald-800 font-bold px-1.5 py-0.2 rounded">
+                            {appliedCoupon.discount_type === 'percentage'
+                              ? `${appliedCoupon.discount_value}% OFF`
+                              : `-${formatNaira(appliedCoupon.discount_value)}`}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-emerald-700 truncate font-medium">
+                          {appliedCoupon.description || 'Promotional coupon applied'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRemoveCoupon}
+                      className="p-1 text-emerald-700 hover:text-red-600 hover:bg-emerald-100/60 rounded-lg transition-colors cursor-pointer shrink-0"
+                      title="Remove Coupon"
+                    >
+                      <FiX className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <input
+                          type="text"
+                          value={couponInput}
+                          onChange={(e) => {
+                            setCouponInput(e.target.value.toUpperCase().replace(/\s+/g, ''));
+                            if (couponError) setCouponError(null);
+                          }}
+                          placeholder="Have a promo code? (e.g. XMAS20)"
+                          className="w-full px-3 py-2 text-xs font-mono font-bold text-gray-800 uppercase bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-emerald-700 focus:bg-white transition-all placeholder:font-sans placeholder:font-normal placeholder:capitalize"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleApplyCoupon}
+                        disabled={isValidatingCoupon || !couponInput.trim()}
+                        className="px-4 py-2 bg-[#0F3024] hover:bg-[#153426] disabled:bg-gray-200 disabled:text-gray-400 text-white font-bold text-xs rounded-xl transition-all shrink-0 cursor-pointer disabled:cursor-not-allowed shadow-2xs"
+                      >
+                        {isValidatingCoupon ? 'Checking...' : 'Apply'}
+                      </button>
+                    </div>
+                    {couponError && (
+                      <p className="text-[11px] text-red-600 flex items-center gap-1 font-medium pl-1">
+                        <FiAlertCircle className="w-3 h-3 shrink-0" />
+                        <span>{couponError}</span>
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* COST BREAKDOWN */}
               <div className="border-t border-gray-200/80 pt-4 space-y-2.5 text-xs text-gray-600">
                 <div className="flex justify-between items-center">
                   <span>Produce Subtotal</span>
                   <span className="font-semibold text-gray-900">{formatNaira(activeCartTotal)}</span>
                 </div>
+
+                {appliedCoupon && discountAmount > 0 && (
+                  <div className="flex justify-between items-center text-emerald-700 font-medium">
+                    <span className="flex items-center gap-1">
+                      <span>Coupon Discount</span>
+                      <span className="text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded">
+                        ({appliedCoupon.code})
+                      </span>
+                    </span>
+                    <span className="font-bold">-{formatNaira(discountAmount)}</span>
+                  </div>
+                )}
+
                 <div className="flex justify-between items-center">
                   <span className="flex items-center gap-1">
                     <span>Farm Cold Packaging</span>
@@ -874,10 +1031,12 @@ export default function CheckoutPage() {
                 <div className="border-t border-gray-200 pt-3 flex justify-between items-baseline">
                   <div>
                     <span className="text-sm font-medium font-display text-[#2D3748] block">Total Due</span>
-                    <span className="text-[10px] text-[#718096]">All taxes included</span>
+                    <span className="text-[10px] text-[#718096]">
+                      {appliedCoupon ? `Discount of ${formatNaira(discountAmount)} applied` : 'All taxes included'}
+                    </span>
                   </div>
                   <span className="text-2xl font-semibold text-[#C05E44] font-sans">
-                    {formatNaira(activeCartTotal)}
+                    {formatNaira(finalPayableTotal)}
                   </span>
                 </div>
               </div>
@@ -898,7 +1057,7 @@ export default function CheckoutPage() {
                   ) : (
                     <>
                       <FiLock className="w-4 h-4" />
-                      <span>Pay {formatNaira(activeCartTotal)} with Paystack</span>
+                      <span>Pay {formatNaira(finalPayableTotal)} with Paystack</span>
                     </>
                   )}
                 </button>

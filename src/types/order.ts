@@ -32,6 +32,13 @@ export interface Order {
   landmark?: string | null;
   state?: string;
   lga?: string;
+  coupon_code?: string | null;
+  discount_amount?: number;
   order_items?: OrderItem[];
+  // Feature 5: Dispatch Rider & Manifest
+  rider_name?: string | null;
+  rider_phone?: string | null;
+  rider_vehicle?: string | null;
+  dispatch_notes?: string | null;
+  dispatched_at?: string | null;
 }
-

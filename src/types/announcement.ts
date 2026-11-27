@@ -1,4 +1,12 @@
-export type AnnouncementTheme = 'emerald' | 'orange' | 'amber' | 'blue';
+export type AnnouncementTheme =
+  | 'christmas_pine'
+  | 'christmas_cranberry'
+  | 'golden_new_year'
+  | 'harvest_green'
+  | 'orange'
+  | 'emerald'
+  | 'amber'
+  | 'blue';
 
 export interface StoreAnnouncement {
   id: string;
