@@ -166,6 +166,12 @@ export default function ProductsClient({ initialProducts }: ProductsClientProps)
     }
   }, [queryParam]);
 
+  // Sync selectedFilter when URL category or filter parameter changes via Navbar
+  useEffect(() => {
+    setSelectedFilter(null);
+    setCurrentPage(1);
+  }, [categoryParam, filterParam]);
+
   // 4. CATEGORY ITEM COUNTERS
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = {

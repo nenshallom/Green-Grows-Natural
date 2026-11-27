@@ -1,9 +1,9 @@
 'use client';
 import Image from 'next/image';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, Suspense } from 'react';
 import { supabase } from '@/lib/supabase'; // <-- NEW: Import Supabase
 import { FEATURES } from '@/config/features';
 import MarketingNavbarBanner from '@/components/MarketingNavbarBanner';
@@ -16,10 +16,11 @@ import { VscAccount } from "react-icons/vsc";
 
 const DEFAULT_CATEGORIES = ['Vegetables', 'Tubers', 'Grains', 'Fruits', 'Livestock'];
 
-export default function Navbar() {
+function NavbarContent() {
   const { itemCount, openCartModal, isCartModalOpen } = useCart();
   const pathname = usePathname();
   const router = useRouter();
+  const searchParams = useSearchParams();
   
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState('home');
@@ -98,6 +99,12 @@ export default function Navbar() {
       mobileSearchInputRef.current.focus();
     }
   }, [isMobileSearchOpen]);
+
+  // Sync search input with searchParams when route or URL query changes
+  useEffect(() => {
+    const searchFromUrl = searchParams.get('search') || '';
+    setSearchQuery(searchFromUrl);
+  }, [searchParams]);
 
   // --- NEW: AUTH LISTENER ---
   useEffect(() => {
@@ -179,6 +186,41 @@ export default function Navbar() {
     return null;
   }
 
+  // --- CATEGORY & FILTER ACTIVE STATE LOGIC ---
+  const currentCategory = (searchParams.get('category') || '').trim().toLowerCase();
+  const currentFilter = (searchParams.get('filter') || '').trim().toLowerCase();
+  const currentSearch = (searchParams.get('search') || '').trim();
+
+  // "All Produce" is active on the /products page when no specific category, filter, or search is set
+  const isAllProduceActive =
+    pathname === '/products' &&
+    !currentCategory &&
+    !currentFilter &&
+    !currentSearch &&
+    !searchQuery.trim();
+
+  // Individual category active check
+  const isCategoryActive = (cat: string) => {
+    return pathname === '/products' && currentCategory === cat.trim().toLowerCase();
+  };
+
+  // Bulk Wholesale active check
+  const isBulkBuyActive =
+    pathname === '/products' &&
+    currentFilter === 'bulk buy';
+
+  // Deals & Special Offers active check
+  const isDealsActive =
+    (pathname === '/' && activeSection === 'deals') ||
+    (pathname === '/products' && currentFilter === 'discount offers');
+
+  // Dynamic green active underline class for horizontal category strips
+  const getCategoryLinkClass = (isActive: boolean) => {
+    return isActive
+      ? "text-[#0F3024] font-bold border-b-2 border-[#0F3024] pb-0.5"
+      : "text-[#718096] hover:text-[#0F3024] font-medium transition-colors pb-0.5";
+  };
+
   const getNavClass = (section: string) => {
     return activeSection === section 
       ? "text-[#0F3024] border-b-2 border-[#0F3024] pb-1 font-semibold" 
@@ -257,17 +299,24 @@ export default function Navbar() {
                   role="menu"
                 >
                   <div className="bg-white rounded-2xl shadow-xl border border-[#E2E8F0] py-2 overflow-hidden">
-                    {categories.map((cat) => (
-                      <Link 
-                        key={cat}
-                        href={`/products?category=${encodeURIComponent(cat)}`} 
-                        onClick={() => setIsCategoryMenuOpen(false)} 
-                        className="block px-4 py-2 text-sm font-medium text-[#2D3748] hover:bg-[#0F3024]/5 hover:text-[#0F3024] transition-colors"
-                        role="menuitem"
-                      >
-                        {cat}
-                      </Link>
-                    ))}
+                    {categories.map((cat) => {
+                      const isActive = isCategoryActive(cat);
+                      return (
+                        <Link 
+                          key={cat}
+                          href={`/products?category=${encodeURIComponent(cat)}`} 
+                          onClick={() => setIsCategoryMenuOpen(false)} 
+                          className={`block px-4 py-2 text-sm transition-colors ${
+                            isActive
+                              ? 'font-bold text-[#0F3024] bg-[#0F3024]/10 border-l-2 border-[#0F3024]'
+                              : 'font-medium text-[#2D3748] hover:bg-[#0F3024]/5 hover:text-[#0F3024]'
+                          }`}
+                          role="menuitem"
+                        >
+                          {cat}
+                        </Link>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -335,6 +384,38 @@ export default function Navbar() {
                 <VscAccount className="w-5 h-5" />
               </Link>
             </div>
+          </div>
+
+          {/* DESKTOP ROW 2: HORIZONTAL QUICK-CATEGORY STRIP */}
+          <div className="bg-white border-t border-[#E2E8F0] px-6 lg:px-12 py-2 flex items-center gap-7 overflow-x-auto no-scrollbar scrollbar-none whitespace-nowrap text-xs font-sans">
+            <Link
+              href="/products"
+              className={`transition-colors pb-0.5 ${getCategoryLinkClass(isAllProduceActive)}`}
+            >
+              All Produce
+            </Link>
+            {categories.map((cat) => (
+              <Link 
+                key={cat}
+                href={`/products?category=${encodeURIComponent(cat)}`}
+                className={`transition-colors pb-0.5 ${getCategoryLinkClass(isCategoryActive(cat))}`}
+              >
+                {cat}
+              </Link>
+            ))}
+            <Link 
+              href="/products?filter=Bulk+Buy"
+              className={`transition-colors pb-0.5 ${getCategoryLinkClass(isBulkBuyActive)}`}
+            >
+              Bulk Buy
+            </Link>
+            <a 
+              href="#deals"
+              onClick={(e) => handleNavClick(e, 'deals')}
+              className={`transition-colors pb-0.5 ${getCategoryLinkClass(isDealsActive)}`}
+            >
+              Offers & Deals
+            </a>
           </div>
           
           {/* DYNAMIC MARKETING ANNOUNCEMENT & COUNTDOWN TICKER (HOMEPAGE ONLY) */}
@@ -434,11 +515,7 @@ export default function Navbar() {
           <div className="bg-white border-t border-[#E2E8F0] px-3.5 py-2 flex items-center gap-5 overflow-x-auto no-scrollbar scrollbar-none whitespace-nowrap text-xs font-sans">
             <Link
               href="/products"
-              className={`transition-colors pb-0.5 ${
-                pathname === '/products' && !searchQuery
-                  ? 'text-[#0F3024] font-bold border-b-2 border-[#0F3024]'
-                  : 'text-[#718096] hover:text-[#0F3024] font-medium'
-              }`}
+              className={`transition-colors pb-0.5 ${getCategoryLinkClass(isAllProduceActive)}`}
             >
               All Produce
             </Link>
@@ -446,25 +523,21 @@ export default function Navbar() {
               <Link 
                 key={cat}
                 href={`/products?category=${encodeURIComponent(cat)}`}
-                className="text-[#718096] hover:text-[#0F3024] font-medium transition-colors pb-0.5"
+                className={`transition-colors pb-0.5 ${getCategoryLinkClass(isCategoryActive(cat))}`}
               >
                 {cat}
               </Link>
             ))}
             <Link 
               href="/products?filter=Bulk+Buy"
-              className="text-[#718096] hover:text-[#0F3024] font-medium transition-colors pb-0.5"
+              className={`transition-colors pb-0.5 ${getCategoryLinkClass(isBulkBuyActive)}`}
             >
               Bulk Buy
             </Link>
             <a 
               href="#deals"
               onClick={(e) => handleNavClick(e, 'deals')}
-              className={`transition-colors pb-0.5 ${
-                activeSection === 'deals' && pathname === '/'
-                  ? 'text-[#0F3024] font-bold border-b-2 border-[#0F3024]'
-                  : 'text-[#718096] hover:text-[#0F3024] font-medium'
-              }`}
+              className={`transition-colors pb-0.5 ${getCategoryLinkClass(isDealsActive)}`}
             >
               Offers & Deals
             </a>
@@ -538,7 +611,9 @@ export default function Navbar() {
                 <Link 
                   href="/products" 
                   onClick={() => setIsMobileMenuOpen(false)} 
-                  className="flex justify-between items-center px-3 py-2.5 rounded-xl hover:bg-white transition-colors text-[#2D3748]"
+                  className={`flex justify-between items-center px-3 py-2.5 rounded-xl hover:bg-white transition-colors ${
+                    isAllProduceActive ? 'text-[#0F3024] font-bold bg-[#0F3024]/10 border-l-2 border-[#0F3024]' : 'text-[#2D3748]'
+                  }`}
                 >
                   <span>All Products</span> <FiShoppingCart className="text-base text-[#718096]" />
                 </Link>
@@ -547,16 +622,23 @@ export default function Navbar() {
               <div className="p-4 flex flex-col gap-2.5">
                 <h3 className="font-semibold font-display text-[#0F3024] text-xs uppercase tracking-wider">Product Categories</h3>
                 <div className="flex flex-col gap-1">
-                  {categories.map((cat) => (
-                    <Link 
-                      key={cat}
-                      href={`/products?category=${encodeURIComponent(cat)}`} 
-                      onClick={() => setIsMobileMenuOpen(false)} 
-                      className="px-3 py-2 rounded-xl text-sm font-medium text-[#718096] hover:text-[#0F3024] hover:bg-white transition-colors"
-                    >
-                      {cat}
-                    </Link>
-                  ))}
+                  {categories.map((cat) => {
+                    const isActive = isCategoryActive(cat);
+                    return (
+                      <Link 
+                        key={cat}
+                        href={`/products?category=${encodeURIComponent(cat)}`} 
+                        onClick={() => setIsMobileMenuOpen(false)} 
+                        className={`px-3 py-2 rounded-xl text-sm transition-colors ${
+                          isActive
+                            ? 'text-[#0F3024] font-bold bg-[#0F3024]/10 border-l-2 border-[#0F3024]'
+                            : 'text-[#718096] font-medium hover:text-[#0F3024] hover:bg-white'
+                        }`}
+                      >
+                        {cat}
+                      </Link>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -566,7 +648,11 @@ export default function Navbar() {
                   <Link 
                     href="/products?filter=Bulk+Buy" 
                     onClick={() => setIsMobileMenuOpen(false)} 
-                    className="px-3 py-2 rounded-xl text-sm font-medium text-[#718096] hover:text-[#0F3024] hover:bg-white transition-colors"
+                    className={`px-3 py-2 rounded-xl text-sm transition-colors ${
+                      isBulkBuyActive
+                        ? 'text-[#0F3024] font-bold bg-[#0F3024]/10 border-l-2 border-[#0F3024]'
+                        : 'text-[#718096] font-medium hover:text-[#0F3024] hover:bg-white'
+                    }`}
                   >
                     Bulk Purchase
                   </Link>
@@ -616,5 +702,13 @@ export default function Navbar() {
         </div>
       )}
     </>
+  );
+}
+
+export default function Navbar() {
+  return (
+    <Suspense fallback={<nav className="w-full bg-[#FAFAFA] z-50 sticky top-0 border-b border-[#E2E8F0] min-h-[60px]" />}>
+      <NavbarContent />
+    </Suspense>
   );
 }
