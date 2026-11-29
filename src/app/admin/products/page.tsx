@@ -1,6 +1,5 @@
 'use client';
 import React, { useEffect, useState, useMemo } from 'react';
-import { supabase } from '@/lib/supabase';
 import { useToast } from '@/context/ToastContext';
 import { Product, Participant } from '@/types';
 import { formatNaira, getErrorMessage } from '@/utils/format';
@@ -117,8 +116,10 @@ export default function AdminProductsPage() {
   const fetchProducts = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase.from('products').select('*').order('created_at', { ascending: false });
-      if (error) throw error;
+      const res = await fetch('/api/admin/products');
+      const payload = (await res.json()) as { products?: Product[]; error?: string };
+      if (!res.ok) throw new Error(payload.error || 'Failed to fetch products');
+      const data = payload.products || [];
 
       // Merge each product with saved local inventory metadata
       const enriched: Product[] = (data || []).map((p: Product) => {
@@ -262,8 +263,13 @@ export default function AdminProductsPage() {
   const handleInlineStockAdjust = async (product: Product, delta: number) => {
     const newStock = Math.max(0, product.stock_quantity + delta);
     try {
-      const { error } = await supabase.from('products').update({ stock_quantity: newStock }).eq('id', product.id);
-      if (error) throw error;
+      const res = await fetch('/api/admin/products', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: product.id, productData: { stock_quantity: newStock } }),
+      });
+      const payload = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(payload.error || 'Failed to update stock');
 
       setProducts((prev) =>
         prev.map((p) => (p.id === product.id ? { ...p, stock_quantity: newStock } : p))
@@ -289,11 +295,13 @@ export default function AdminProductsPage() {
     const today = new Date().toISOString().split('T')[0];
 
     try {
-      const { error } = await supabase
-        .from('products')
-        .update({ stock_quantity: newStock })
-        .eq('id', quickRestockProduct.id);
-      if (error) throw error;
+      const res = await fetch('/api/admin/products', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: quickRestockProduct.id, productData: { stock_quantity: newStock } }),
+      });
+      const payload = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(payload.error || 'Failed to restock product');
 
       // Update local storage metadata with new harvest date
       const meta = getProductInventoryMeta(quickRestockProduct.id);
@@ -334,14 +342,19 @@ export default function AdminProductsPage() {
     const originalPriceToSet = product.original_price || currentPrice;
 
     try {
-      const { error } = await supabase
-        .from('products')
-        .update({
-          price_per_unit: discountedPrice,
-          original_price: originalPriceToSet,
-        })
-        .eq('id', product.id);
-      if (error) throw error;
+      const res = await fetch('/api/admin/products', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: product.id,
+          productData: {
+            price_per_unit: discountedPrice,
+            original_price: originalPriceToSet,
+          },
+        }),
+      });
+      const payload = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(payload.error || 'Failed to apply markdown');
 
       setProducts((prev) =>
         prev.map((p) =>
@@ -442,47 +455,13 @@ export default function AdminProductsPage() {
         return;
       }
 
-      const { data: orderItems, error: itemsError } = await supabase
-        .from('order_items')
-        .select('order_id, quantity')
-        .eq('product_id', product.id)
-        .eq('purchase_type', 'group');
-
-      if (itemsError) throw itemsError;
-      if (!orderItems || orderItems.length === 0) {
-        setParticipants([]);
-        return;
-      }
-
-      const orderIds = orderItems.map((item) => item.order_id);
-
-      const { data: orders, error: ordersError } = await supabase
-        .from('orders')
-        .select('id, first_name, last_name, email, contact_phone, payment_status, created_at')
-        .in('id', orderIds);
-
-      if (ordersError) throw ordersError;
-
-      const mergedData: Participant[] = orderItems.map((item) => {
-        const orderInfo = orders?.find((o) => o.id === item.order_id);
-        return {
-          order_id: item.order_id,
-          first_name: orderInfo?.first_name || 'Unknown',
-          last_name: orderInfo?.last_name || '',
-          email: orderInfo?.email || 'N/A',
-          phone: orderInfo?.contact_phone || 'N/A',
-          quantity: item.quantity,
-          payment_status: orderInfo?.payment_status || 'pending',
-          date_joined: orderInfo?.created_at || new Date().toISOString(),
-        };
-      });
-
-      const sortedData = mergedData.sort(
-        (a, b) => new Date(b.date_joined).getTime() - new Date(a.date_joined).getTime()
+      const res = await fetch(
+        `/api/admin/products?participantsProductId=${encodeURIComponent(product.id)}&limit=${product.current_group_buyers || 0}`
       );
-      const currentActiveParticipants = sortedData.slice(0, product.current_group_buyers);
+      const payload = (await res.json()) as { participants?: Participant[]; error?: string };
+      if (!res.ok) throw new Error(payload.error || 'Failed to load participants');
 
-      setParticipants(currentActiveParticipants);
+      setParticipants(payload.participants || []);
     } catch (error) {
       console.error('Error fetching participants:', getErrorMessage(error));
       toast.error('Failed to load participants.');
@@ -498,14 +477,18 @@ export default function AdminProductsPage() {
   };
 
   const handleImageUpload = async (file: File) => {
-    const fileExt = file.name.split('.').pop();
-    const fileName = `${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExt}`;
-    const { error: uploadError } = await supabase.storage.from('product-images').upload(fileName, file);
-    if (uploadError) throw uploadError;
-    const {
-      data: { publicUrl },
-    } = supabase.storage.from('product-images').getPublicUrl(fileName);
-    return { publicUrl, fileName };
+    const formData = new FormData();
+    formData.append('file', file);
+
+    const res = await fetch('/api/admin/upload', {
+      method: 'POST',
+      body: formData,
+    });
+    const payload = (await res.json()) as { publicUrl?: string; fileName?: string; error?: string };
+    if (!res.ok || !payload.publicUrl || !payload.fileName) {
+      throw new Error(payload.error || 'Image upload failed');
+    }
+    return { publicUrl: payload.publicUrl, fileName: payload.fileName };
   };
 
   const handleEditClick = (product: Product) => {
@@ -607,20 +590,46 @@ export default function AdminProductsPage() {
         group_buy_deadline: isGroup && groupDeadline ? new Date(groupDeadline).toISOString() : null,
       };
 
+      const inventoryMetaPayload = {
+        low_stock_threshold: Number(lowStockThreshold) || 10,
+        shelf_life_days: Number(shelfLifeDays) || getDefaultShelfLife(category),
+        harvest_date: harvestDate,
+        expiry_date: expiryDate || null,
+        storage_tip: storageTip,
+        cost_price: costPrice ? Number(costPrice) : null,
+      };
+
       let targetId = editingId;
 
       if (editingId) {
-        const { error } = await supabase.from('products').update(productData).eq('id', editingId);
-        if (error) throw error;
+        const res = await fetch('/api/admin/products', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: editingId,
+            productData,
+            inventoryMeta: inventoryMetaPayload,
+          }),
+        });
+        const payload = (await res.json()) as { error?: string };
+        if (!res.ok) throw new Error(payload.error || 'Failed to update product');
         toast.success('Product updated successfully!');
       } else {
-        const { data, error } = await supabase.from('products').insert([productData]).select('id');
-        if (error) throw error;
-        targetId = data?.[0]?.id || null;
+        const res = await fetch('/api/admin/products', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            productData,
+            inventoryMeta: inventoryMetaPayload,
+          }),
+        });
+        const payload = (await res.json()) as { id?: string; error?: string };
+        if (!res.ok) throw new Error(payload.error || 'Failed to create product');
+        targetId = payload.id || null;
         toast.success('Product created successfully!');
       }
 
-      // Save Feature 4 metadata to localStorage
+      // Save Feature 4 metadata to localStorage cache for instant UI display
       if (targetId) {
         saveProductInventoryMeta(targetId, {
           low_stock_threshold: Number(lowStockThreshold) || 10,
@@ -630,27 +639,17 @@ export default function AdminProductsPage() {
           storage_tip: storageTip,
           cost_price: costPrice ? Number(costPrice) : undefined,
         });
-
-        // Optionally attempt updating Supabase columns if they exist (silently catch if not migrated yet)
-        try {
-          await supabase.from('products').update({
-            low_stock_threshold: Number(lowStockThreshold) || 10,
-            shelf_life_days: Number(shelfLifeDays) || getDefaultShelfLife(category),
-            harvest_date: harvestDate,
-            expiry_date: expiryDate || null,
-            storage_tip: storageTip,
-            cost_price: costPrice ? Number(costPrice) : null,
-          }).eq('id', targetId);
-        } catch {
-          // Graceful fallback: metadata safely resides in localStorage
-        }
       }
 
       resetForm();
       fetchProducts();
     } catch (error) {
       if (newlyUploadedFiles.length > 0) {
-        await supabase.storage.from('product-images').remove(newlyUploadedFiles);
+        await fetch('/api/admin/upload', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fileNames: newlyUploadedFiles }),
+        });
       }
       toast.error(`Error saving product: ${getErrorMessage(error)}`);
     } finally {
@@ -661,9 +660,6 @@ export default function AdminProductsPage() {
   const handleDeleteProduct = async (product: Product) => {
     if (!window.confirm(`Permanently delete ${product.name}? This will also remove its images from storage.`)) return;
     try {
-      const { error } = await supabase.from('products').delete().eq('id', product.id);
-      if (error) throw error;
-
       const filesToDelete: string[] = [];
       const mainFile = extractFileName(product.image_url);
       if (mainFile) filesToDelete.push(mainFile);
@@ -675,10 +671,13 @@ export default function AdminProductsPage() {
         });
       }
 
-      if (filesToDelete.length > 0) {
-        const { error: storageError } = await supabase.storage.from('product-images').remove(filesToDelete);
-        if (storageError) console.error('Error cleaning up storage:', storageError.message);
-      }
+      const res = await fetch('/api/admin/products', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: product.id, imageFiles: filesToDelete }),
+      });
+      const payload = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(payload.error || 'Failed to delete product');
 
       toast.success('Product deleted successfully!');
       fetchProducts();
@@ -695,11 +694,16 @@ export default function AdminProductsPage() {
     )
       return;
     try {
-      const { error } = await supabase
-        .from('products')
-        .update({ current_group_buyers: 0, group_buy_deadline: null })
-        .eq('id', id);
-      if (error) throw error;
+      const res = await fetch('/api/admin/products', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id,
+          productData: { current_group_buyers: 0, group_buy_deadline: null },
+        }),
+      });
+      const payload = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(payload.error || 'Failed to restart campaign');
       toast.success(`New campaign started for ${productName}!`);
       fetchProducts();
     } catch (error) {

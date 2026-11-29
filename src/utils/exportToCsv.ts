@@ -1,10 +1,22 @@
 /**
  * Universal CSV Export Helper
- * Includes UTF-8 BOM for full compatibility with Microsoft Excel, Apple Numbers, and Google Sheets.
+ * Includes UTF-8 BOM for Excel/Sheets compatibility and neutralizes CSV formula injection.
  */
 export interface CsvColumn<T> {
   header: string;
   accessor: (item: T) => string | number | boolean | null | undefined;
+}
+
+const FORMULA_TRIGGER_REGEX = /^[=+\-@\t\r]/;
+const PLAIN_SIGNED_NUMBER_REGEX = /^-\d+(\.\d+)?$/;
+
+function sanitizeCsvCell(raw: string): string {
+  const escaped = raw.replace(/"/g, '""');
+  // Neutralize spreadsheet formula triggers (=, +, -, @, tab, CR) on non-numeric strings
+  if (FORMULA_TRIGGER_REGEX.test(escaped) && !PLAIN_SIGNED_NUMBER_REGEX.test(escaped)) {
+    return `"'${escaped}"`;
+  }
+  return `"${escaped}"`;
 }
 
 export function exportToCsv<T>(
@@ -17,7 +29,7 @@ export function exportToCsv<T>(
   }
 
   // 1. Build Headers
-  const headerRow = columns.map((col) => `"${col.header.replace(/"/g, '""')}"`).join(',');
+  const headerRow = columns.map((col) => sanitizeCsvCell(col.header)).join(',');
 
   // 2. Build Data Rows
   const dataRows = data.map((item) => {
@@ -28,10 +40,9 @@ export function exportToCsv<T>(
           return '""';
         }
         if (typeof val === 'number') {
-          return val;
+          return Number.isFinite(val) ? val : '""';
         }
-        const str = String(val).replace(/"/g, '""');
-        return `"${str}"`;
+        return sanitizeCsvCell(String(val));
       })
       .join(',');
   });

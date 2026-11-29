@@ -29,20 +29,24 @@ export default function AdminLoginPage() {
         password,
       });
 
-      if (signInError) throw signInError;
+      if (signInError) {
+        throw new Error('Invalid admin credentials.');
+      }
 
-      // 2. Double-check they actually have the admin role!
-      const appRole = data.user?.app_metadata?.role;
-      const userRole = data.user?.user_metadata?.role;
+      const isDeleted = Boolean(
+        data.user?.app_metadata?.is_deleted || data.user?.user_metadata?.is_deleted
+      );
 
-      if (appRole !== 'admin' && userRole !== 'admin') {
+      // 2. Strictly verify server-managed app_metadata.role (never user_metadata)
+      if (isDeleted || data.user?.app_metadata?.role !== 'admin') {
         await supabase.auth.signOut();
         throw new Error('Access Denied: This account does not have administrator privileges.');
       }
 
-      // 3. Force a session refresh to ensure the token is active, then redirect
+      // 3. Force a session refresh so SSR cookies are active, then redirect
       await supabase.auth.refreshSession();
       router.push('/admin');
+      router.refresh();
     } catch (err: unknown) {
       setError(getErrorMessage(err));
     } finally {

@@ -121,11 +121,11 @@ export default function CartPage() {
 
     try {
       const {
-        data: { session },
-      } = await supabase.auth.getSession();
+        data: { user },
+      } = await supabase.auth.getUser();
       const hasGroupBuy = selectedItems.some((item) => item.purchaseType === 'group');
 
-      if (hasGroupBuy && !session?.user) {
+      if (hasGroupBuy && !user) {
         toast.warning('Please log in to proceed with a Group Buy purchase.');
         router.push('/login');
         setIsCheckingOut(false);
@@ -133,7 +133,7 @@ export default function CartPage() {
       }
 
       // Pre-flight campaign validation via shared engine
-      const validation = await validateGroupBuyCart(selectedItems, session?.user?.id ?? null);
+      const validation = await validateGroupBuyCart(selectedItems, user?.id ?? null);
       if (!validation.valid) {
         toast.error(validation.error || 'Campaign validation failed. Please review your cart.');
         setIsCheckingOut(false);

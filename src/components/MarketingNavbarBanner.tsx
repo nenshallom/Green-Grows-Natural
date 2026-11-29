@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase';
 import { StoreAnnouncement, AnnouncementTheme } from '@/types';
 import { DEFAULT_ANNOUNCEMENTS } from '@/config/defaultAnnouncements';
 import BannerThemeDecorations from '@/components/BannerThemeDecorations';
+import { sanitizeCtaUrl } from '@/utils/url';
 import { FiClock, FiArrowRight } from 'react-icons/fi';
 
 // Slide duration in milliseconds
@@ -382,7 +383,7 @@ export default function MarketingNavbarBanner() {
         ========================================================= */}
         <div className="flex items-center gap-3 flex-shrink-0">
           <Link
-            href={current.cta_url || '/products'}
+            href={sanitizeCtaUrl(current.cta_url)}
             className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold transition-all shadow-xs hover:shadow-sm active:scale-95 ${theme.button}`}
           >
             <span>{current.cta_label || 'Shop Deal'}</span>

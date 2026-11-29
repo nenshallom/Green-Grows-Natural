@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { supabase } from '@/lib/supabase';
 import { useToast } from '@/context/ToastContext';
 import { StoreCoupon, DiscountType } from '@/types';
 import { DEFAULT_COUPONS } from '@/config/defaultCoupons';
@@ -49,11 +48,11 @@ CREATE POLICY "Allow public read access to coupons"
 ON public.store_coupons FOR SELECT
 USING (true);
 
--- 4. Allow authenticated admins full access to coupons
-CREATE POLICY "Allow authenticated users full access to coupons"
+-- 4. Allow ONLY server-verified administrators full access to coupons
+CREATE POLICY "Allow admins full access to coupons"
 ON public.store_coupons FOR ALL
-USING (auth.role() = 'authenticated')
-WITH CHECK (auth.role() = 'authenticated');`;
+USING ((auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
+WITH CHECK ((auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');`;
 
 export default function AdminCouponsPage() {
   const { toast } = useToast();
@@ -89,15 +88,12 @@ export default function AdminCouponsPage() {
   const fetchCoupons = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('store_coupons')
-        .select('*')
-        .order('created_at', { ascending: false });
+      const res = await fetch('/api/admin/coupons');
+      const payload = (await res.json()) as { coupons?: StoreCoupon[]; tableMissing?: boolean };
 
-      if (data && data.length > 0 && !error) {
-        setCoupons(data as StoreCoupon[]);
+      if (res.ok && payload.coupons && payload.coupons.length > 0) {
+        setCoupons(payload.coupons);
       } else {
-        // Fallback to local storage or defaults
         const saved = localStorage.getItem('ggn_admin_coupons');
         if (saved) {
           try {
@@ -107,7 +103,6 @@ export default function AdminCouponsPage() {
           }
         } else {
           setCoupons(DEFAULT_COUPONS);
-          localStorage.setItem('ggn_admin_coupons', JSON.stringify(DEFAULT_COUPONS));
         }
       }
     } catch {
@@ -210,7 +205,12 @@ export default function AdminCouponsPage() {
     localStorage.setItem('ggn_admin_coupons', JSON.stringify(updatedList));
 
     try {
-      await supabase.from('store_coupons').update({ is_active: updated }).eq('id', item.id);
+      const res = await fetch('/api/admin/coupons', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id, payload: { is_active: updated } }),
+      });
+      if (!res.ok) throw new Error('Update failed');
       toast.success(`Coupon "${item.code}" is now ${updated ? 'Active' : 'Deactivated'}.`);
     } catch {
       toast.info(`Updated "${item.code}" status locally.`);
@@ -226,7 +226,12 @@ export default function AdminCouponsPage() {
     localStorage.setItem('ggn_admin_coupons', JSON.stringify(filtered));
 
     try {
-      await supabase.from('store_coupons').delete().eq('id', id);
+      const res = await fetch('/api/admin/coupons', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      });
+      if (!res.ok) throw new Error('Delete failed');
       toast.success(`Coupon "${itemCode}" removed.`);
     } catch {
       toast.info('Removed from local list.');
@@ -274,26 +279,21 @@ export default function AdminCouponsPage() {
 
     try {
       if (editingId && !editingId.startsWith('coupon-')) {
-        // Update in Supabase
-        const { error } = await supabase.from('store_coupons').update(payload).eq('id', editingId);
-        if (error) throw error;
+        const res = await fetch('/api/admin/coupons', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: editingId, payload }),
+        });
+        if (!res.ok) throw new Error('Failed to update coupon');
         toast.success(`Coupon "${cleanCode}" updated in database!`);
       } else {
-        // Insert new in Supabase
-        const insertPayload = {
-          ...payload,
-          used_count: 0,
-        };
-        const { data, error } = await supabase
-          .from('store_coupons')
-          .insert([insertPayload])
-          .select()
-          .single();
-
-        if (error) throw error;
-        if (data) {
-          toast.success(`Coupon "${cleanCode}" published to database!`);
-        }
+        const res = await fetch('/api/admin/coupons', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ payload }),
+        });
+        if (!res.ok) throw new Error('Failed to publish coupon');
+        toast.success(`Coupon "${cleanCode}" published to database!`);
       }
       await fetchCoupons();
       setIsFormOpen(false);

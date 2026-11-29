@@ -8,10 +8,9 @@ import { usePaystackPayment } from 'react-paystack';
 import { useCart } from '@/context/CartContext';
 import { useToast } from '@/context/ToastContext';
 import { supabase } from '@/lib/supabase';
-import { validateGroupBuyCart } from '@/lib/campaign';
 import { formatNaira, getErrorMessage } from '@/utils/format';
 import { Product, StoreCoupon } from '@/types';
-import { validateCoupon, recordCouponUsage } from '@/lib/coupon';
+import { validateCoupon } from '@/lib/coupon';
 import QuickAddModal from '@/components/QuickAddModal';
 import {
   FiCheckCircle,
@@ -133,7 +132,7 @@ export default function CheckoutPage() {
     setIsValidatingCoupon(true);
     setCouponError(null);
 
-    const result = await validateCoupon(couponInput, activeCartTotal);
+    const result = await validateCoupon(couponInput, activeCartItems);
     setIsValidatingCoupon(false);
 
     if (result.isValid && result.coupon) {
@@ -186,19 +185,22 @@ export default function CheckoutPage() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [isAuthChecking, setIsAuthChecking] = useState(true);
 
-  // Load User & Pre-fill Default Address
+  // Load User & Pre-fill Default Address (using server-verified getUser)
   useEffect(() => {
     const getUser = async () => {
       const {
-        data: { session },
-      } = await supabase.auth.getSession();
+        data: { user },
+        error,
+      } = await supabase.auth.getUser();
 
-      if (!session?.user) {
+      if (error || !user || user.app_metadata?.is_deleted || user.user_metadata?.is_deleted) {
+        if (user && (user.app_metadata?.is_deleted || user.user_metadata?.is_deleted)) {
+          await supabase.auth.signOut();
+        }
         router.push('/login');
         return;
       }
 
-      const user = session.user;
       const meta = user.user_metadata || {};
 
       setUserId(user.id);
@@ -327,46 +329,26 @@ export default function CheckoutPage() {
     );
   }, [hasSavedDefaultAddress, initialAddressData, address, state, lga, landmark, phone]);
 
-  // Generate stable Tracking Number / Reference for this session
-  const [checkoutReference, setCheckoutReference] = useState('');
-  useEffect(() => {
-    if (userId) {
-      setCheckoutReference(`GGN-${new Date().getTime().toString().slice(-8)}`);
-    }
-  }, [userId, activeCartTotal]);
-
-  // Save Order to Supabase RPC & Synchronize User Default Address
-  const saveOrderToDatabase = async (paymentStatus: string, method: string) => {
+  // Verify Paystack Payment & Finalize Order Server-Side
+  const verifyAndFinalizeOrder = async (reference: string) => {
     setIsProcessing(true);
     try {
       if (!userId) throw new Error('Authentication error. Please log in again.');
 
-      const rpcCartItems = activeCartItems.map((item) => ({
-        product_id: item.productId,
-        quantity: item.quantity,
-        purchase_type: item.purchaseType,
-      }));
-
-      // Execute RPC Order Placement
-      const { error } = await supabase.rpc('process_checkout', {
-        p_user_id: userId,
-        p_email: email,
-        p_first_name: firstName,
-        p_last_name: lastName,
-        p_phone: phone,
-        p_additional_phone: additionalPhone,
-        p_address: address,
-        p_landmark: landmark,
-        p_state: state,
-        p_lga: lga,
-        p_payment_method: method,
-        p_payment_status: paymentStatus,
-        p_tracking_number: checkoutReference,
-        p_cart_items: rpcCartItems,
+      const verifyRes = await fetch('/api/checkout/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reference }),
       });
 
-      if (error && !error.message.includes('unique constraint')) {
-        throw error;
+      const verifyData = (await verifyRes.json()) as {
+        success?: boolean;
+        reference?: string;
+        error?: string;
+      };
+
+      if (!verifyRes.ok || !verifyData.success) {
+        throw new Error(verifyData.error || 'Payment verification failed.');
       }
 
       // Synchronize Default Address if confirmed by user
@@ -402,70 +384,22 @@ export default function CheckoutPage() {
         sessionStorage.removeItem('ggn_selected_cart_keys');
       }
 
-      // Record coupon usage if a coupon was successfully redeemed
-      if (appliedCoupon) {
-        recordCouponUsage(appliedCoupon.id, appliedCoupon.used_count);
-      }
-
-      toast.success(`Order Successful! Tracking Number: ${checkoutReference}`);
+      toast.success(`Order Successful! Tracking Number: ${reference}`);
       router.push('/dashboard');
     } catch (error) {
-      console.error('RPC Checkout Error:', error);
-      toast.error(`Transaction Failed: ${getErrorMessage(error)}`);
+      console.error('Checkout Verification Error:', error);
+      toast.error(`Transaction Verification Failed: ${getErrorMessage(error)}`);
     } finally {
       setIsProcessing(false);
     }
   };
 
-  // Paystack Configuration
-  const paystackConfig = {
-    reference: checkoutReference,
-    email: email,
-    amount: Math.round(finalPayableTotal * 100),
-    publicKey: process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY as string,
-    metadata: {
-      custom_fields: [
-        { display_name: 'User ID', variable_name: 'user_id', value: userId },
-        {
-          display_name: 'Coupon Code',
-          variable_name: 'coupon_code',
-          value: appliedCoupon ? appliedCoupon.code : 'None',
-        },
-        {
-          display_name: 'Discount Amount',
-          variable_name: 'discount_amount',
-          value: discountAmount,
-        },
-        {
-          display_name: 'Checkout Data',
-          variable_name: 'checkout_data',
-          value: JSON.stringify({
-            firstName,
-            lastName,
-            phone,
-            additionalPhone,
-            address,
-            landmark,
-            state,
-            lga,
-          }),
-        },
-        {
-          display_name: 'Cart Payload',
-          variable_name: 'cart_payload',
-          value: JSON.stringify(
-            activeCartItems.map((item) => ({
-              product_id: item.productId,
-              quantity: item.quantity,
-              purchase_type: item.purchaseType,
-            }))
-          ),
-        },
-      ],
-    },
-  };
-
-  const initializePayment = usePaystackPayment(paystackConfig);
+  // Base Paystack Hook Config (overridden dynamically per prepared transaction)
+  const initializePayment = usePaystackPayment({
+    publicKey: (process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY as string) || '',
+    email: email || 'customer@greengrownnatural.com',
+    amount: Math.max(10000, Math.round(finalPayableTotal * 100)),
+  });
 
   // Submit Handler
   const handleCheckout = async (e: React.FormEvent) => {
@@ -476,22 +410,57 @@ export default function CheckoutPage() {
       return;
     }
 
-    if (!address.trim() || !state.trim() || !lga.trim() || !phone.trim()) {
-      toast.error('Please complete all required delivery details.');
+    if (!firstName.trim() || !lastName.trim() || !address.trim() || !state.trim() || !lga.trim() || !phone.trim()) {
+      toast.error('Please complete all required customer and delivery details.');
       return;
     }
 
     setIsProcessing(true);
 
     try {
-      const validation = await validateGroupBuyCart(activeCartItems, userId);
-      if (!validation.valid) {
-        toast.error(`Payment Blocked: ${validation.error}`);
+      // 1. Prepare authoritative checkout payload, prices, group-buy checks & HMAC signature on server
+      const prepareRes = await fetch('/api/checkout/prepare', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cartItems: activeCartItems.map((item) => ({
+            productId: item.productId,
+            quantity: item.quantity,
+            purchaseType: item.purchaseType,
+          })),
+          couponCode: appliedCoupon?.code || null,
+          checkoutData: {
+            firstName,
+            lastName,
+            phone,
+            additionalPhone,
+            address,
+            landmark,
+            state,
+            lga,
+          },
+        }),
+      });
+
+      const prepared = (await prepareRes.json()) as {
+        reference?: string;
+        amountKobo?: number;
+        email?: string;
+        metadata?: {
+          integrity_payload: string;
+          integrity_sig: string;
+          custom_fields: Array<{ display_name: string; variable_name: string; value: unknown }>;
+        };
+        error?: string;
+      };
+
+      if (!prepareRes.ok || !prepared.reference || !prepared.amountKobo || !prepared.metadata) {
+        toast.error(`Payment Blocked: ${prepared.error || 'Unable to verify checkout details.'}`);
         setIsProcessing(false);
         return;
       }
 
-      // Automatically save / update default address metadata right when user triggers payment
+      // 2. Save / update default address metadata right when user triggers payment
       const shouldSaveAsNewDefault = !hasSavedDefaultAddress && saveAsDefault;
       const shouldUpdateExistingDefault = hasSavedDefaultAddress && updateDefaultAddress;
 
@@ -508,7 +477,6 @@ export default function CheckoutPage() {
             },
           });
 
-          // Update local component state so the UI immediately reflects saved status
           setHasSavedDefaultAddress(true);
           setInitialAddressData({
             address,
@@ -524,9 +492,18 @@ export default function CheckoutPage() {
         }
       }
 
+      const txReference = prepared.reference;
       setIsProcessing(false);
+
       initializePayment({
-        onSuccess: () => saveOrderToDatabase('paid', 'paystack'),
+        config: {
+          reference: txReference,
+          email: prepared.email || email,
+          amount: prepared.amountKobo,
+          metadata: prepared.metadata,
+        },
+        onSuccess: (response?: { reference?: string }) =>
+          verifyAndFinalizeOrder(response?.reference || txReference),
         onClose: () => toast.info('Payment window closed. Your delivery address has been saved.'),
       });
     } catch (error) {

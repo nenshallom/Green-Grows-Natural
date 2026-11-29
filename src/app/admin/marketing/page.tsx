@@ -2,11 +2,11 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
-import { supabase } from '@/lib/supabase';
 import { useToast } from '@/context/ToastContext';
 import { StoreAnnouncement, AnnouncementTheme } from '@/types';
 import { DEFAULT_ANNOUNCEMENTS } from '@/config/defaultAnnouncements';
 import BannerThemeDecorations from '@/components/BannerThemeDecorations';
+import { sanitizeCtaUrl } from '@/utils/url';
 import {
   FiPlus,
   FiEdit2,
@@ -110,11 +110,11 @@ CREATE POLICY "Allow public read access to announcements"
 ON public.store_announcements FOR SELECT
 USING (true);
 
--- 4. Allow authenticated admins full management access
-CREATE POLICY "Allow authenticated users full access to announcements"
+-- 4. Allow ONLY server-verified administrators full management access
+CREATE POLICY "Allow admins full access to announcements"
 ON public.store_announcements FOR ALL
-USING (auth.role() = 'authenticated')
-WITH CHECK (auth.role() = 'authenticated');`;
+USING ((auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
+WITH CHECK ((auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');`;
 
 export default function AdminMarketingPage() {
   const { toast } = useToast();
@@ -143,15 +143,12 @@ export default function AdminMarketingPage() {
   const fetchAnnouncements = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('store_announcements')
-        .select('*')
-        .order('display_order', { ascending: true });
+      const res = await fetch('/api/admin/marketing');
+      const payload = (await res.json()) as { announcements?: StoreAnnouncement[] };
 
-      if (data && data.length > 0 && !error) {
-        setAnnouncements(data as StoreAnnouncement[]);
+      if (res.ok && payload.announcements && payload.announcements.length > 0) {
+        setAnnouncements(payload.announcements);
       } else {
-        // Fallback to local storage or defaults
         const saved = localStorage.getItem('ggn_admin_announcements');
         if (saved) {
           try {
@@ -214,7 +211,12 @@ export default function AdminMarketingPage() {
     localStorage.setItem('ggn_admin_announcements', JSON.stringify(updatedList));
 
     try {
-      await supabase.from('store_announcements').update({ is_active: updated }).eq('id', item.id);
+      const res = await fetch('/api/admin/marketing', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id, payload: { is_active: updated } }),
+      });
+      if (!res.ok) throw new Error('Update failed');
       toast.success(`Announcement ${updated ? 'activated' : 'deactivated'} on storefront!`);
     } catch {
       toast.info(`Updated status in local preview`);
@@ -230,7 +232,12 @@ export default function AdminMarketingPage() {
     localStorage.setItem('ggn_admin_announcements', JSON.stringify(filtered));
 
     try {
-      await supabase.from('store_announcements').delete().eq('id', id);
+      const res = await fetch('/api/admin/marketing', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      });
+      if (!res.ok) throw new Error('Delete failed');
       toast.success('Announcement removed.');
     } catch {
       toast.info('Removed from local list.');
@@ -253,7 +260,7 @@ export default function AdminMarketingPage() {
       headline: headline.trim(),
       subtext: subtext.trim() || null,
       cta_label: ctaLabel.trim(),
-      cta_url: ctaUrl.trim(),
+      cta_url: sanitizeCtaUrl(ctaUrl),
       theme_color: themeColor,
       is_active: isActive,
       display_order: Number(displayOrder) || 1,
@@ -261,24 +268,21 @@ export default function AdminMarketingPage() {
     };
 
     try {
-      if (editingId && !editingId.startsWith('default-')) {
-        // Update in Supabase
-        const { error } = await supabase
-          .from('store_announcements')
-          .update(payload)
-          .eq('id', editingId);
-
-        if (error) throw error;
+      if (editingId && !editingId.startsWith('default-') && !editingId.startsWith('local-')) {
+        const res = await fetch('/api/admin/marketing', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: editingId, payload }),
+        });
+        if (!res.ok) throw new Error('Update failed');
         toast.success('Announcement updated in database!');
       } else {
-        // Create in Supabase
-        const { data, error } = await supabase
-          .from('store_announcements')
-          .insert([payload])
-          .select()
-          .single();
-
-        if (error) throw error;
+        const res = await fetch('/api/admin/marketing', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ payload }),
+        });
+        if (!res.ok) throw new Error('Create failed');
         toast.success('New announcement published to storefront!');
       }
       setIsFormOpen(false);
@@ -439,8 +443,9 @@ export default function AdminMarketingPage() {
                       </td>
                       <td className="py-3.5 px-4">
                         <Link
-                          href={item.cta_url}
+                          href={sanitizeCtaUrl(item.cta_url)}
                           target="_blank"
+                          rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 font-bold text-green-700 hover:underline"
                         >
                           <span>{item.cta_label}</span>

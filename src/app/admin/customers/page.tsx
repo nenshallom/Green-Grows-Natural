@@ -1,6 +1,5 @@
 'use client';
 import React, { useEffect, useState, useMemo } from 'react';
-import { supabase } from '@/lib/supabase';
 import { useToast } from '@/context/ToastContext';
 import {
   CustomerProfile,
@@ -169,11 +168,16 @@ export default function AdminCustomersPage() {
   const fetchAndProcessCustomers = async () => {
     setLoading(true);
     try {
-      const { data: authUsers, error: usersError } = await supabase.rpc('get_all_users_for_admin');
-      if (usersError) throw usersError;
+      const res = await fetch('/api/admin/customers');
+      const payload = (await res.json()) as {
+        authUsers?: Array<{ email: string; created_at: string; raw_meta?: Record<string, unknown> }>;
+        orders?: Order[];
+        error?: string;
+      };
+      if (!res.ok) throw new Error(payload.error || 'Failed to load customer CRM');
 
-      const { data: allOrders, error: ordersError } = await supabase.from('orders').select('*');
-      if (ordersError) throw ordersError;
+      const authUsers = payload.authUsers || [];
+      const allOrders = payload.orders || [];
 
       const profileMap = new Map<string, CustomerProfile>();
 
@@ -361,9 +365,10 @@ export default function AdminCustomersPage() {
     setExpandedOrderId(orderId);
     setLoadingItems(true);
     try {
-      const { data, error } = await supabase.from('order_items').select('*').eq('order_id', orderId);
-      if (error) throw error;
-      setExpandedOrderItems(data || []);
+      const res = await fetch(`/api/admin/customers?orderId=${encodeURIComponent(orderId)}`);
+      const payload = (await res.json()) as { items?: OrderItem[]; error?: string };
+      if (!res.ok) throw new Error(payload.error || 'Failed to load order items');
+      setExpandedOrderItems(payload.items || []);
     } catch (error) {
       console.error('Error fetching items:', getErrorMessage(error));
     } finally {

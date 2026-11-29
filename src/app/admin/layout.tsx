@@ -23,19 +23,22 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   useEffect(() => {
     const checkAdminAccess = async () => {
       const {
-        data: { session },
-      } = await supabase.auth.getSession();
+        data: { user },
+        error,
+      } = await supabase.auth.getUser();
 
-      // Rule 1: No session at all? Send to Admin Login.
-      if (!session) {
+      // Rule 1: No valid authenticated user? Send to Admin Login.
+      if (error || !user) {
         router.push('/admin-login');
         return;
       }
 
-      // Rule 2: Logged in, but NOT an admin? Kick to customer storefront.
-      const appRole = session.user.app_metadata?.role;
-      const userRole = session.user.user_metadata?.role;
-      if (appRole !== 'admin' && userRole !== 'admin') {
+      const isDeleted = Boolean(user.app_metadata?.is_deleted || user.user_metadata?.is_deleted);
+      // Rule 2: Logged in, but NOT an admin (strictly server-managed app_metadata) or deactivated?
+      if (isDeleted || user.app_metadata?.role !== 'admin') {
+        if (isDeleted) {
+          await supabase.auth.signOut();
+        }
         router.push('/');
         return;
       }
@@ -49,6 +52,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   // Handle Logout natively from the Admin Dashboard
   const handleAdminLogout = async () => {
+    if (typeof window !== 'undefined') {
+      Object.keys(localStorage).forEach((key) => {
+        if (
+          key.startsWith('ggn_admin_') ||
+          key.startsWith('ggn_dispatch_') ||
+          key.startsWith('ggn_inventory_meta_')
+        ) {
+          localStorage.removeItem(key);
+        }
+      });
+    }
     await supabase.auth.signOut();
     router.push('/admin-login');
   };
@@ -148,6 +162,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <Link
                 href="/"
                 target="_blank"
+                rel="noopener noreferrer"
                 className="text-xs text-gray-400 hover:text-green-400 p-1"
                 title="View Storefront"
               >

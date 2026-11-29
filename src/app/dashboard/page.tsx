@@ -67,15 +67,17 @@ export default function DashboardPage() {
     const fetchData = async () => {
       try {
         const {
-          data: { session },
+          data: { user },
           error: authError,
-        } = await supabase.auth.getSession();
-        if (authError || !session?.user) {
+        } = await supabase.auth.getUser();
+        if (authError || !user || user.app_metadata?.is_deleted || user.user_metadata?.is_deleted) {
+          if (user && (user.app_metadata?.is_deleted || user.user_metadata?.is_deleted)) {
+            await supabase.auth.signOut();
+          }
           router.push('/login');
           return;
         }
 
-        const user = session.user;
         const meta = user.user_metadata;
 
         setUserEmail(user.email || '');
@@ -267,9 +269,13 @@ export default function DashboardPage() {
     if (error) throw error;
   };
 
-  // 8. DELETE ACCOUNT HANDLER
+  // 8. DELETE ACCOUNT HANDLER (Server-enforced deactivation & login ban)
   const handleDeleteAccount = async () => {
-    await supabase.auth.updateUser({ data: { is_deleted: true } });
+    const res = await fetch('/api/account/deactivate', { method: 'POST' });
+    if (!res.ok) {
+      const payload = await res.json().catch(() => ({}));
+      throw new Error(payload.error || 'Failed to deactivate account.');
+    }
     await supabase.auth.signOut();
     toast.info('Your account has been deactivated.');
     router.push('/');

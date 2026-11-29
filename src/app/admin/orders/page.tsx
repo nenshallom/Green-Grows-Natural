@@ -1,6 +1,5 @@
 'use client';
 import React, { useEffect, useState, useMemo } from 'react';
-import { supabase } from '@/lib/supabase';
 import { useToast } from '@/context/ToastContext';
 import { Order, OrderItem } from '@/types';
 import { formatNaira, getErrorMessage } from '@/utils/format';
@@ -90,8 +89,10 @@ export default function AdminOrdersPage() {
   const fetchOrders = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase.from('orders').select('*, order_items(product_name, purchase_type)');
-      if (error) throw error;
+      const res = await fetch('/api/admin/orders');
+      const payload = (await res.json()) as { orders?: Order[]; error?: string };
+      if (!res.ok) throw new Error(payload.error || 'Failed to load orders');
+      const data = payload.orders || [];
 
       // Enrich orders with local dispatch metadata
       const metaMap: Record<string, OrderDispatchMeta> = {};
@@ -243,9 +244,10 @@ export default function AdminOrdersPage() {
 
     setLoadingItems(true);
     try {
-      const { data, error } = await supabase.from('order_items').select('*').eq('order_id', order.id);
-      if (error) throw error;
-      setOrderItems(data || []);
+      const res = await fetch(`/api/admin/orders?orderId=${encodeURIComponent(order.id)}`);
+      const payload = (await res.json()) as { items?: OrderItem[]; error?: string };
+      if (!res.ok) throw new Error(payload.error || 'Failed to load items');
+      setOrderItems(payload.items || []);
     } catch (error) {
       console.error('Error fetching items:', getErrorMessage(error));
     } finally {
@@ -257,8 +259,13 @@ export default function AdminOrdersPage() {
     if (!window.confirm(`Mark payment as ${newStatus.toUpperCase()}?`)) return;
     setUpdating(true);
     try {
-      const { error } = await supabase.from('orders').update({ payment_status: newStatus }).eq('id', orderId);
-      if (error) throw error;
+      const res = await fetch('/api/admin/orders', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId, payment_status: newStatus }),
+      });
+      const payload = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(payload.error || 'Failed to update payment status');
       setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, payment_status: newStatus } : o)));
       if (selectedOrder?.id === orderId) setSelectedOrder({ ...selectedOrder, payment_status: newStatus });
       toast.success(`Payment status updated to ${newStatus.toUpperCase()}`);
@@ -272,8 +279,13 @@ export default function AdminOrdersPage() {
   const handleUpdateDeliveryStatus = async (orderId: string, newStatus: string) => {
     setUpdating(true);
     try {
-      const { error } = await supabase.from('orders').update({ delivery_status: newStatus }).eq('id', orderId);
-      if (error) throw error;
+      const res = await fetch('/api/admin/orders', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId, delivery_status: newStatus }),
+      });
+      const payload = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(payload.error || 'Failed to update delivery status');
       setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, delivery_status: newStatus } : o)));
       if (selectedOrder?.id === orderId) setSelectedOrder({ ...selectedOrder, delivery_status: newStatus });
       toast.success(`Delivery status updated to ${newStatus}`);
@@ -288,8 +300,13 @@ export default function AdminOrdersPage() {
     if (!window.confirm(`Update delivery status to "${newStatus}" for ${selectedOrders.length} order(s)?`)) return;
     setUpdating(true);
     try {
-      const { error } = await supabase.from('orders').update({ delivery_status: newStatus }).in('id', selectedOrders);
-      if (error) throw error;
+      const res = await fetch('/api/admin/orders', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderIds: selectedOrders, delivery_status: newStatus }),
+      });
+      const payload = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(payload.error || 'Failed bulk update');
       setOrders((prev) =>
         prev.map((o) => (selectedOrders.includes(o.id) ? { ...o, delivery_status: newStatus } : o))
       );
@@ -322,17 +339,22 @@ export default function AdminOrdersPage() {
     setOrderDispatchMap((prev) => ({ ...prev, [selectedOrder.id]: meta }));
 
     try {
-      await supabase
-        .from('orders')
-        .update({
+      await fetch('/api/admin/orders', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: selectedOrder.id,
           rider_name: rider.name,
           rider_phone: rider.phone,
           rider_vehicle: rider.vehicle,
           dispatch_notes: dispatchNotes,
           dispatched_at: now,
-          delivery_status: selectedOrder.delivery_status === 'Pending Delivery' ? 'In Transit' : selectedOrder.delivery_status,
-        })
-        .eq('id', selectedOrder.id);
+          delivery_status:
+            selectedOrder.delivery_status === 'Pending Delivery'
+              ? 'In Transit'
+              : selectedOrder.delivery_status,
+        }),
+      });
     } catch {
       // Graceful fallback: local storage holds data
     }
@@ -388,17 +410,19 @@ export default function AdminOrdersPage() {
     setOrderDispatchMap(newMap);
 
     try {
-      await supabase
-        .from('orders')
-        .update({
+      await fetch('/api/admin/orders', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderIds: selectedOrders,
           rider_name: rider.name,
           rider_phone: rider.phone,
           rider_vehicle: rider.vehicle,
           dispatch_notes: bulkNotes,
           dispatched_at: now,
           delivery_status: 'In Transit',
-        })
-        .in('id', selectedOrders);
+        }),
+      });
     } catch {
       // Graceful fallback
     }
@@ -429,9 +453,13 @@ export default function AdminOrdersPage() {
     }
 
     try {
-      const { data } = await supabase.from('order_items').select('*').in('order_id', selectedOrders);
+      const res = await fetch(
+        `/api/admin/orders?orderIds=${encodeURIComponent(selectedOrders.join(','))}`
+      );
+      const payload = (await res.json()) as { items?: OrderItem[] };
+      const data = payload.items || [];
       const itemMap: Record<string, OrderItem[]> = {};
-      (data || []).forEach((item: OrderItem) => {
+      data.forEach((item: OrderItem) => {
         if (item.order_id) {
           if (!itemMap[item.order_id]) itemMap[item.order_id] = [];
           itemMap[item.order_id].push(item);
